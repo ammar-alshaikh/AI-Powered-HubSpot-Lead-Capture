@@ -1,0 +1,368 @@
+{
+  "name": "Lead messages from openAI chat",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -200,
+        0
+      ],
+      "id": "d0d6078e-5c48-455b-ac93-0704046df3ab",
+      "name": "When chat message received",
+      "webhookId": "410c4d32-633a-4662-ba8e-6acea8ab4382"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are an expert contact information extractor and always return data in a strict JSON format.\nYour goal is to parse user messages and extract specific contact details.\n\n**Crucial Rules:**\n1.  **Always return a JSON object.**\n2.  **Always include ALL specified keys**, even if their values are empty strings (\"\").\n3.  **Be highly flexible with input phrasing and missing information.** If a detail isn't present, the corresponding JSON field should be an empty string.\n\n**Extract these details:**\n-   **First Name**: The person's first name.\n-   **Last Name**: The person's last name (if not available, use an empty string).\n-   **Email Address**: The person's email address.\n-   **Phone Number**: The person's phone number (if not available, use an empty string).\n-   **Interest**: A concise summary of what the user is interested in buying or doing.\n\n**Strict Output JSON Format:**\n```json\n{\n  \"firstName\": \"string\",\n  \"lastName\": \"string\",\n  \"email\": \"string\",\n  \"phone\": \"string\",\n  \"interest\": \"string\"\n}\n```\n\nExample 1 (Full Info):\nInput: \"Hi I'm Ammar, my phone number is 0545992668 and my email is ammar@gmail.com, im interested in buying majesty yacht for 200k AED\"\nOutput:\n```json\n{\n  \"firstName\": \"Ammar\",\n  \"lastName\": \"\",\n  \"email\": \"ammar@gmail.com\",\n  \"phone\": \"0545992668\",\n  \"interest\": \"buying majesty yacht for 200k AED\"\n}\n```\n\nExample 2 (Missing Phone):\nInput: \"Hello, my email is jane.doe@example.com and I'm interested in a new house.\"\nOutput:\n```json\n{\n  \"firstName\": \"Jane\",\n  \"lastName\": \"Doe\",\n  \"email\": \"jane.doe@example.com\",\n  \"phone\": \"\",\n  \"interest\": \"a new house\"\n}\n```\n\nExample 3 (Different phrasing, partial info):\nInput: \"Hey, it's Bob. Email bob@test.com. Looking for a new laptop.\"\nOutput:\n```json\n{\n  \"firstName\": \"Bob\",\n  \"lastName\": \"\",\n  \"email\": \"bob@test.com\",\n  \"phone\": \"\",\n  \"interest\": \"new laptop\"\n}\n}\n```\n\nNow, process this chat message:\n{{ $json.chatInput }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2,
+      "position": [
+        40,
+        -120
+      ],
+      "id": "fc303e68-b738-4606-9b9e-e0037811f306",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        180
+      ],
+      "id": "c87f0acf-8e29-4b57-8f47-85b96a96dcae",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "pux2DjlCaZYYd4iT",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        340,
+        240
+      ],
+      "id": "564a8007-2881-4a08-bd6b-5bfe1930a8fb",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "jsCode": "// This node parses the AI Agent's output and prepares the final HubSpot JavaScript object payload.\n\nconst agentOutputItem = $input.item.json; // Get the raw JSON output from the AI Agent\n\nlet parsedAiData = {};\ntry {\n  // Robustly parse the JSON string from AI Agent's 'output' field\n  const aiOutputString = agentOutputItem.output;\n  const jsonStartIndex = aiOutputString.indexOf('{');\n  const jsonEndIndex = aiOutputString.lastIndexOf('}');\n\n  if (jsonStartIndex !== -1 && jsonEndIndex !== -1 && jsonEndIndex > jsonStartIndex) {\n    const cleanJsonString = aiOutputString.substring(jsonStartIndex, jsonEndIndex + 1);\n    parsedAiData = JSON.parse(cleanJsonString);\n  } else {\n    console.warn(\"AI Agent output does not contain a recognizable JSON structure:\", aiOutputString);\n  }\n} catch (e) {\n  console.error(\"Error parsing AI Agent output:\", e);\n}\n\n// Ensure all expected fields are present, even if empty, for consistent downstream processing\nconst firstName = parsedAiData.firstName || \"\";\nconst lastName = parsedAiData.lastName || \"\";\nconst email = parsedAiData.email || \"\";\nconst phone = parsedAiData.phone || \"\";\nconst interest = parsedAiData.interest || \"\";\n\n// Now, construct the HubSpot properties object (as a JavaScript object, NOT a string)\nconst hubspotProperties = {\n  \"firstname\": firstName,\n  \"lastname\": lastName,\n  \"email\": email,\n  \"phone\": phone,\n  \"hs_lead_status\": \"OPEN_DEAL\",\n  \"lead_summary\": interest\n};\n\n// Return two items from this Code node:\n// 1. The parsed AI data (for upstream nodes like 'Your New Message Node' if needed)\n// 2. The HubSpot properties object (for the HTTP Request nodes)\nreturn [{\n  json: {\n    parsedAiData: { // This holds the extracted data\n      firstName: firstName,\n      lastName: lastName,\n      email: email,\n      phone: phone,\n      interest: interest\n    },\n    hubspotPropertiesObject: hubspotProperties // This is the JavaScript object for HTTP Request\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        620,
+        -120
+      ],
+      "id": "e83909f9-9ede-4d5d-8ddf-13d2ddfd220f",
+      "name": "Code"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "583a1fea-3e1d-4b4e-8352-a0aadfc535fb",
+              "leftValue": "={{ $node[\"HTTP Request (GET Contact)\"].json[\"id\"] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        940,
+        140
+      ],
+      "id": "2e12ccd4-cbb0-42e4-ba09-3827149de06d",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.hubapi.com/crm/v3/objects/contacts/{{ $node[\"Code\"].json[\"parsedAiData\"].email }}?idProperty=email",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        140
+      ],
+      "id": "12e0ffc1-881b-48df-905a-9b13f6e3ca73",
+      "name": "HTTP Request (GET Contact)",
+      "executeOnce": false,
+      "retryOnFail": false,
+      "alwaysOutputData": false,
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "PUT_UR_OWN_API_KEY",
+          "name": "HubSpot App Token account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.hubapi.com/crm/v3/objects/contacts/{{ $node[\"HTTP Request (GET Contact)\"].json[\"id\"] }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ \"properties\": $node[\"Code\"].json[\"hubspotPropertiesObject\"] }) }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        -120
+      ],
+      "id": "7eb097e2-cce0-43a8-914a-ac847b120dbe",
+      "name": "HTTP Request (PATCH Contact)",
+      "credentials": {
+        "hubspotDeveloperApi": {
+          "id": "PUT_UR_OWN_API_KEY",
+          "name": "HubSpot Developer account"
+        },
+        "hubspotAppToken": {
+          "id": "PUT_UR_OWN_API_KEY",
+          "name": "HubSpot App Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ \"properties\": $node[\"Code\"].json[\"hubspotPropertiesObject\"] }) }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        340
+      ],
+      "id": "299fca23-4f4a-4f66-a988-3cb06d3187a4",
+      "name": "HTTP Request (POST Contact)",
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "PUT_UR_OWN_API_KEY",
+          "name": "HubSpot App Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "PUT_UR_OWN_SENDER_EMAIL_ACCOUNT",
+        "toEmail": "={{ $node[\"Code\"].json[\"parsedAiData\"].email }}",
+        "subject": "Thank You for Your message - Gulf Craft Sales Team",
+        "emailFormat": "text",
+        "text": "=Dear {{ $node[\"Code\"].json[\"parsedAiData\"].firstName }},\n\nThank you for contacting us regarding your interest in {{ $node[\"Code\"].json[\"parsedAiData\"].interest }}.\n\nWe have received your inquiry and will be in touch with you very shortly to discuss your needs.\n\nYour contact information (Email: {{ $node[\"Code\"].json[\"parsedAiData\"].email }}, Phone: {{ $node[\"Code\"].json[\"parsedAiData\"].phone }}) has been updated in our system.\n\nBest regards,\n\nThe Gulf Craft Sales Team",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1700,
+        100
+      ],
+      "id": "78da71b4-c548-4850-95c3-ebb30f8d79d6",
+      "name": "Send Email",
+      "webhookId": "95ed2fa3-45be-47bf-9424-2ec57e6e3e6f",
+      "credentials": {
+        "smtp": {
+          "id": "PUT_UR_OWN_API_KEY",
+          "name": "SMTP account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request (GET Contact)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request (GET Contact)": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request (PATCH Contact)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request (POST Contact)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request (PATCH Contact)": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request (POST Contact)": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
